@@ -2,6 +2,7 @@ import asyncio
 import html
 import logging
 import os
+import secrets
 from collections import Counter
 from logging.handlers import RotatingFileHandler
 
@@ -49,6 +50,7 @@ def _who(user) -> str:
 
 
 CATEGORIES = ("protected", "alpha")
+PAGE_SIZE = 10
 
 CATEGORY_KEY = {
     "protected": "admins",
@@ -71,13 +73,27 @@ async def check_id(user_id, msg, context):
     return False
 
 
+def _entry_id(entry):
+    # A newly accepted /reg request can have only the Telegram user ID.
+    channel_id = entry.get("channel_id")
+    return str(channel_id) if channel_id is not None else f"u{entry.get('id')}"
+
+
 def _find_in_category(config, category, user_id):
-    user_id = str(user_id)
-    key = CATEGORY_KEY[category]
-    for u in config.get(key, []):
-        if str(u.get("channel_id")) == user_id:
-            return u
-    return None
+    entries = config.get(CATEGORY_KEY[category], [])
+    return next((entry for entry in entries if _entry_id(entry) == str(user_id)), None)
+
+
+def _sorted_entries(config, category):
+    entries = config.get(CATEGORY_KEY[category], [])
+    return sorted(entries, key=lambda e: (e.get("name") or _entry_id(e)).casefold())
+
+
+def _entry_page(config, category, user_id):
+    for index, entry in enumerate(_sorted_entries(config, category)):
+        if _entry_id(entry) == str(user_id):
+            return index // PAGE_SIZE
+    return 0
 
 
 def format_user_info(category, entry, user_id):
@@ -131,32 +147,37 @@ def main_keyboard():
     return InlineKeyboardMarkup(rows)
 
 
-def category_list_keyboard(config, category):
-    entries = []
+def _page_bounds(config, category, page):
+    total = len(config.get(CATEGORY_KEY[category], []))
+    pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+    return min(max(0, page), pages - 1), pages
 
-    for entry in config.get(CATEGORY_KEY[category], []):
-        uid = str(entry.get("channel_id"))
-        entries.append((entry.get("name") or uid, uid))
 
-    entries.sort(key=lambda item: item[0].casefold())
-    counts = Counter(name for name, _ in entries)
+def _category_callback(category, page):
+    return f"panel^cat^{category}" + (f"^{page}" if page else "")
 
-    rows = [
-        [
-            InlineKeyboardButton(
-                display_name if counts[display_name] == 1 else f"{display_name} ({uid})",
-                callback_data=f"panel^user^{category}^{uid}",
-            )
-        ]
-        for display_name, uid in entries
-    ]
 
+def category_list_keyboard(config, category, page=0):
+    entries = _sorted_entries(config, category)
+    page, pages = _page_bounds(config, category, page)
+    counts = Counter(entry.get("name") or _entry_id(entry) for entry in entries)
+    start = page * PAGE_SIZE
+    rows = []
+    for entry in entries[start:start + PAGE_SIZE]:
+        uid = _entry_id(entry)
+        name = entry.get("name") or uid
+        label = name if counts[name] == 1 else f"{name} ({uid})"
+        rows.append([InlineKeyboardButton(label, callback_data=f"panel^user^{category}^{uid}")])
     rows.append([InlineKeyboardButton("Главное меню", callback_data="panel^back")])
-
+    if pages > 1:
+        rows.append([
+            InlineKeyboardButton("←", callback_data=_category_callback(category, (page - 1) % pages)),
+            InlineKeyboardButton("→", callback_data=_category_callback(category, (page + 1) % pages)),
+        ])
     return InlineKeyboardMarkup(rows)
 
 
-def user_detail_keyboard(category, entry, user_id):
+def user_detail_keyboard(category, entry, user_id, page=0):
     user_id = str(user_id)
     rows = []
 
@@ -185,9 +206,10 @@ def user_detail_keyboard(category, entry, user_id):
                     )
                 ]
             )
+        rows.append([InlineKeyboardButton("Удалить админа", callback_data=f"panel^delete^{user_id}")])
 
     rows.append(
-        [InlineKeyboardButton("К списку", callback_data=f"panel^cat^{category}")]
+        [InlineKeyboardButton("К списку", callback_data=_category_callback(category, page))]
     )
     rows.append([InlineKeyboardButton("Главное меню", callback_data="panel^back")])
     return InlineKeyboardMarkup(rows)
@@ -227,8 +249,76 @@ async def _show_section(query, text, reply_markup=None):
         await query.edit_message_text(text=text, parse_mode="HTML", reply_markup=reply_markup)
 
 
-def category_text(category):
-    return f"<b>{CATEGORY_LABEL[category]}</b>\n\nВыберите пользователя."
+def _category_view(config, category, page=0):
+    page, pages = _page_bounds(config, category, page)
+    title = f"<b>{CATEGORY_LABEL[category]}</b>"
+    if pages > 1:
+        title += f" · Страница {page + 1} из {pages}"
+    prompt = "Выберите пользователя." if config.get(CATEGORY_KEY[category]) else "Список пуст."
+    return f"{title}\n\n{prompt}", category_list_keyboard(config, category, page)
+
+
+def _user_view(config, category, user_id):
+    entry = _find_in_category(config, category, user_id)
+    page = _entry_page(config, category, user_id)
+    return (
+        format_user_info(category, entry, user_id),
+        user_detail_keyboard(category, entry, user_id, page),
+    )
+
+
+async def _delete_admin(query, context, action, value):
+    """Confirm one specific Admins record, independently of its position in the list."""
+    origin = (query.from_user.id, query.message.chat_id, query.message.message_id)
+    config = load_config()
+    admins = config.get("admins", [])
+    if action == "delete":
+        matches = [entry for entry in admins if _entry_id(entry) == value]
+        if len(matches) != 1:
+            await query.answer("Не удалось однозначно определить админа.", show_alert=True)
+            return
+        entry = matches[0]
+        token = secrets.token_hex(8)
+        context.user_data["panel_delete"] = (token, origin, entry.copy())
+        name = html.escape(entry.get("name") or value)
+        if not entry.get("protected") and entry.get("id"):
+            id_label, target_id = "ID пользователя", entry["id"]
+        else:
+            id_label, target_id = "ID канала", entry.get("channel_id")
+        warning = " Защита этого канала отключится." if entry.get("protected") else ""
+        text = (
+            f"<b>Удалить админа?</b>\n\n{name}\n"
+            f"{id_label} · <code>{html.escape(str(target_id))}</code>\n\n"
+            f"Запись исчезнет из списка Admins.{warning} Права в Telegram сохранятся."
+        )
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton("Отмена", callback_data=f"panel^cancel_delete^{token}"),
+            InlineKeyboardButton("Удалить", callback_data=f"panel^confirm_delete^{token}"),
+        ]])
+        await query.answer()
+        await _show_section(query, text, keyboard)
+        return
+
+    pending = context.user_data.get("panel_delete")
+    if not pending or pending[:2] != (value, origin):
+        await query.answer("Подтверждение устарело. Откройте /panel заново.", show_alert=True)
+        return
+    _, _, entry = context.user_data.pop("panel_delete")
+    uid = _entry_id(entry)
+    if action == "cancel_delete":
+        await query.answer()
+        await _show_section(query, *_user_view(config, "protected", uid))
+        return
+
+    page = _entry_page(config, "protected", uid)
+    if entry not in admins:
+        await query.answer("Запись изменилась или уже удалена.", show_alert=True)
+    else:
+        admins.remove(entry)
+        save_config(config)
+        audit_logger.info("ADMIN DELETED | actor=%s | target=%s", _who(query.from_user), uid)
+        await query.answer("Админ удалён.")
+    await _show_section(query, *_category_view(config, "protected", page))
 
 
 PROCESSING_TEXT = "Обработка..."
@@ -244,7 +334,17 @@ async def panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     parts = query.data.split("^")
     action = parts[1] if len(parts) > 1 else None
-    if action in ("cat", "user") and (len(parts) < 3 or parts[2] not in CATEGORIES):
+    if action in ("delete", "confirm_delete", "cancel_delete"):
+        if len(parts) != 3 or not parts[2]:
+            await query.answer("Откройте карточку админа заново.", show_alert=True)
+            return
+        await _delete_admin(query, context, action, parts[2])
+        return
+    if action in ("cat", "user") and (
+        len(parts) not in (3, 4) or parts[2] not in CATEGORIES
+        or (action == "user" and len(parts) != 4)
+        or (action == "cat" and len(parts) == 4 and not parts[3].isdecimal())
+    ):
         await query.answer("Этот раздел больше недоступен. Откройте /panel заново.", show_alert=True)
         return
     await query.answer()
@@ -278,21 +378,18 @@ async def panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         elif action == "cat":
             category = parts[2]
-            text = category_text(category)
-            reply_markup = category_list_keyboard(config, category)
-            audit_logger.info("OPEN CATEGORY | actor=%s | category=%s", actor, category)
+            page = int(parts[3]) if len(parts) == 4 else 0
+            text, reply_markup = _category_view(config, category, page)
+            audit_logger.info("OPEN CATEGORY | actor=%s | category=%s | page=%s", actor, category, page + 1)
 
         elif action == "user":
             category, user_id = parts[2], parts[3]
-            entry = _find_in_category(config, category, user_id)
-            text = format_user_info(category, entry, user_id)
-            reply_markup = user_detail_keyboard(category, entry, user_id)
+            text, reply_markup = _user_view(config, category, user_id)
             audit_logger.info(
-                "OPEN USER | actor=%s | category=%s | target=%s | found=%s",
+                "OPEN USER | actor=%s | category=%s | target=%s",
                 actor,
                 category,
                 user_id,
-                entry is not None,
             )
 
         elif action == "trust":
@@ -317,8 +414,7 @@ async def panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     actor,
                     user_id,
                 )
-            text = format_user_info("protected", entry, user_id)
-            reply_markup = user_detail_keyboard("protected", entry, user_id)
+            text, reply_markup = _user_view(config, "protected", user_id)
 
         elif action == "mute":
             user_id = parts[2]
@@ -342,8 +438,7 @@ async def panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     actor,
                     user_id,
                 )
-            text = format_user_info("protected", entry, user_id)
-            reply_markup = user_detail_keyboard("protected", entry, user_id)
+            text, reply_markup = _user_view(config, "protected", user_id)
 
         elif action == "exc":
             await _show_section(query, PROCESSING_TEXT)
@@ -395,8 +490,7 @@ async def panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 audit_logger.info(
                     "EXCOMMUNICADO LIFTED | actor=%s | target=%s", actor, user_id
                 )
-            text = format_user_info("protected", entry, user_id)
-            reply_markup = user_detail_keyboard("protected", entry, user_id)
+            text, reply_markup = _user_view(config, "protected", user_id)
 
         else:
             audit_logger.warning(
