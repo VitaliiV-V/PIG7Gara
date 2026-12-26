@@ -48,7 +48,7 @@ async def protect_query(
                         try:
                             await context.bot.send_message(
                                 chat_id=chat_id,
-                                text="🔴 Вы EXCOMMUNICADO. Защита канала вам недоступна",
+                                text="✕ Вы EXCOMMUNICADO. Защита канала вам недоступна",
                             )
                         except Exception as e:
                             logger.warning(
@@ -59,7 +59,7 @@ async def protect_query(
                     else:
                         try:
                             await context.bot.send_message(
-                                chat_id=chat_id, text="🟢 Канал уже под защитой!"
+                                chat_id=chat_id, text="✓ Канал уже под защитой!"
                             )
                         except Exception as e:
                             logger.warning(
@@ -116,10 +116,10 @@ async def protect_query(
                     [
                         [
                             InlineKeyboardButton(
-                                "✅ Accept", callback_data=f"protectc^{filename}"
+                                "✓ Accept", callback_data=f"protectc^{filename}"
                             ),
                             InlineKeyboardButton(
-                                "❌ Reject", callback_data=f"rejectc^{filename}"
+                                "✕ Reject", callback_data=f"rejectc^{filename}"
                             ),
                         ]
                     ]
@@ -151,7 +151,7 @@ async def protect_query(
                 try:
                     await context.bot.send_message(
                         chat_id=chat_id,
-                        text="🟠 Запрос на защиту отправлен.",
+                        text="◷ Запрос на защиту отправлен.",
                     )
                 except Exception as e:
                     logger.warning(
@@ -163,7 +163,7 @@ async def protect_query(
                 try:
                     await context.bot.send_message(
                         chat_id=chat_id,
-                        text="🔴 Регистрация недоступна.\nДля подключения защиты в канале должен быть только один администратор и бот.",
+                        text="✕ Регистрация недоступна.\nДля подключения защиты в канале должен быть только один администратор и бот.",
                     )
                 except Exception as e:
                     logger.warning(
@@ -184,7 +184,7 @@ async def protect_query(
 
                 await context.bot.send_message(
                     chat_id=chat_id,
-                    text="🟢 Защита отключена",
+                    text="✓ Защита отключена",
                 )
             except Exception as e:
                 logger.warning(
@@ -195,7 +195,7 @@ async def protect_query(
 
                 await context.bot.send_message(
                     chat_id=chat_id,
-                    text="🔴 Ошибка. Возможно Ваш канал не защищён",
+                    text="✕ Ошибка. Возможно Ваш канал не защищён",
                 )
         return
 
@@ -269,15 +269,11 @@ async def root_commands(context: ContextTypes.DEFAULT_TYPE, msg, config):
             config = load_config()
             config["mode"] = "normal"
             save_config(config)
-            emoji = "⚪"
-            if config["ban_messages"] == "all":
-                emoji = "🟠"
-            elif config["ban_messages"] == "manual":
-                emoji = "🟡"
+            symbol = tools.moderation_symbol(config["ban_messages"])
             await context.bot.send_message(
                 chat_id=chat_id,
                 text=(
-                    f"{emoji} Протокол «Judgment Day» остановлен.\n"
+                    f"{symbol} Протокол «Judgment Day» остановлен.\n"
                     "Система работает в штатном режиме.\n\n"
                     f"Код подтверждения: {config['Judgment Day Code']}"
                 ),

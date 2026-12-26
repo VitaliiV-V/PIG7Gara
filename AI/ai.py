@@ -441,14 +441,14 @@ async def execute_command(msg, command_data: dict) -> bool:
     user_id = msg.from_user.id
 
     if not await check_id(user_id):
-        await msg.reply_text("🔴 У Вас нет прав на выполнение этой команды.")
+        await msg.reply_text("✕ У Вас нет прав на выполнение этой команды.")
 
         return True
 
     if command == "set_base_prompt":
 
         if not args:
-            await msg.reply_text("🔴 Не указан новый базовый промпт.")
+            await msg.reply_text("✕ Не указан новый базовый промпт.")
 
             return True
 
@@ -458,13 +458,13 @@ async def execute_command(msg, command_data: dict) -> bool:
             jarvis.restart()
 
             await msg.reply_text(
-                "✅ Базовый промпт установлен.\n" "🔄 Джарвис перезапущен."
+                "✓ Базовый промпт установлен.\n" "↻ Джарвис перезапущен."
             )
 
         except Exception as e:
             logger.warning("[COMMAND] set_base_prompt error: %s", e)
 
-            await msg.reply_text("🔴 Ошибка при установке базового промпта.")
+            await msg.reply_text("✕ Ошибка при установке базового промпта.")
 
         return True
 
@@ -477,7 +477,7 @@ async def execute_command(msg, command_data: dict) -> bool:
         if len(base_prompt) > 4000:
             base_prompt = base_prompt[:4000] + "\n\n...[обрезано]"
 
-        await msg.reply_text(f"🧠 Текущий базовый промпт:\n\n{base_prompt}")
+        await msg.reply_text(f"◈ Текущий базовый промпт:\n\n{base_prompt}")
 
         return True
 
@@ -486,12 +486,12 @@ async def execute_command(msg, command_data: dict) -> bool:
         try:
             jarvis.restart()
 
-            await msg.reply_text("🔄 Джарвис перезагружен.")
+            await msg.reply_text("↻ Джарвис перезагружен.")
 
         except Exception as e:
             logger.warning("[COMMAND] restart error: %s", e)
 
-            await msg.reply_text("🔴 Не удалось перезагрузить Джарвиса.")
+            await msg.reply_text("✕ Не удалось перезагрузить Джарвиса.")
 
         return True
 
@@ -503,7 +503,7 @@ async def execute_command(msg, command_data: dict) -> bool:
 
         save_config(config)
 
-        await msg.reply_text("📋 Логи включены.")
+        await msg.reply_text("▤ Логи включены.")
 
         return True
 
@@ -515,7 +515,7 @@ async def execute_command(msg, command_data: dict) -> bool:
 
         save_config(config)
 
-        await msg.reply_text("🗑 Все сообщения будут удаляться.")
+        await msg.reply_text("● Все сообщения будут удаляться.")
 
         return True
 
@@ -527,7 +527,7 @@ async def execute_command(msg, command_data: dict) -> bool:
 
         save_config(config)
 
-        await msg.reply_text("🛡 Сообщения будут удаляться по фильтру.")
+        await msg.reply_text("◐ Сообщения будут удаляться по фильтру.")
 
         return True
 
@@ -539,7 +539,7 @@ async def execute_command(msg, command_data: dict) -> bool:
 
         save_config(config)
 
-        await msg.reply_text("✅ Удаление сообщений отключено.")
+        await msg.reply_text("✓ Удаление сообщений отключено.")
 
         return True
 
@@ -553,7 +553,7 @@ async def execute_command(msg, command_data: dict) -> bool:
 
             save_config(config)
 
-            await msg.reply_text("☠️ Судный день настал.")
+            await msg.reply_text("▲ Судный день настал.")
 
         else:
 
@@ -561,7 +561,7 @@ async def execute_command(msg, command_data: dict) -> bool:
 
             save_config(config)
 
-            await msg.reply_text("🕊 Судный день отменён.")
+            await msg.reply_text("○ Судный день отменён.")
 
         return True
 
@@ -642,7 +642,7 @@ async def query(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         logger.warning("[JARVIS ERROR] %s", e)
 
-        await msg.reply_text("🔴 Произошла ошибка при обращении к AI.")
+        await msg.reply_text("✕ Произошла ошибка при обращении к AI.")
 
         return
 

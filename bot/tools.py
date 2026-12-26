@@ -8,6 +8,10 @@ from telegram.error import BadRequest, Forbidden
 logger = logging.getLogger(__name__)
 
 
+def moderation_symbol(ban_messages):
+    return {"all": "●", "manual": "◐"}.get(ban_messages, "○")
+
+
 def setbaseprompt(s):
     try:
         config = load_config()
@@ -33,7 +37,7 @@ async def blockall(context, msg):
         await context.bot.send_message(
             chat_id=name,
             text=(
-                "🟠 Активирован режим полной блокировки.\n\n"
+                "● Активирован режим полной блокировки.\n\n"
                 "Все новые сообщения будут автоматически удаляться."
             ),
         )
@@ -44,7 +48,7 @@ async def blockall(context, msg):
 
     if msg:
         try:
-            await msg.reply_text("🟢 Защита активирована.")
+            await msg.reply_text("✓ Защита активирована.")
         except (BadRequest, Forbidden) as e:
             logger.warning("Failed to reply to blockall command: %s", e)
 
@@ -63,7 +67,7 @@ async def disable(context, msg):
     try:
         await context.bot.send_message(
             chat_id=name,
-            text=("⚪ Защита отключена."),
+            text=("○ Защита отключена."),
         )
     except (BadRequest, Forbidden) as e:
         logger.warning("Failed to announce disable in channel %s: %s", name, e)
@@ -72,7 +76,7 @@ async def disable(context, msg):
 
     if msg:
         try:
-            await msg.reply_text("⚪ Защита деактивирована.")
+            await msg.reply_text("○ Защита деактивирована.")
         except (BadRequest, Forbidden) as e:
             logger.warning("Failed to reply to disable command: %s", e)
 
@@ -92,7 +96,7 @@ async def EXCOMMUNICADO(context, msg, targetname=""):
         await context.bot.send_message(
             chat_id=MAIN_CHANNEL_ID,
             text=(
-                "🔴 Активирован протокол «Judgment Day».\n\n"
+                "▲ Активирован протокол «Judgment Day».\n\n"
                 "Защита переведена в максимальный режим.\n"
                 "Доступ к каналу ограничен."
                 f"\n\nКод подтверждения: {config['Judgment Day Code']}"
@@ -156,7 +160,7 @@ async def EXCOMMUNICADO(context, msg, targetname=""):
                     if i["protected"]:
                         await context.bot.send_message(
                             i["channel_id"],
-                            "⚫ Вы объявлены EXCOMMUNICADO\nДоступ к сервисам «Pig 7 Gara» отныне закрыт для Вас.",
+                            "● Вы объявлены EXCOMMUNICADO\nДоступ к сервисам «Pig 7 Gara» отныне закрыт для Вас.",
                         )
                 except (BadRequest, Forbidden) as e:
                     if i["protected"]:
@@ -196,19 +200,14 @@ async def EXCOMMUNICADO(context, msg, targetname=""):
         logger.exception("Failed to restore normal mode after Judgment Day: %s", e)
         return
 
-    emoji = "⚪"
-    if config["ban_messages"] == "all":
-        emoji = "🟠"
-    elif config["ban_messages"] == "manual":
-        emoji = "🟡"
-
+    symbol = moderation_symbol(config["ban_messages"])
     logger.info("Judgment Day protocol ended, mode restored to normal")
 
     try:
         await context.bot.send_message(
             chat_id=MAIN_CHANNEL_ID,
             text=(
-                f"{emoji} Протокол «Judgment Day» остановлен.\n"
+                f"{symbol} Протокол «Judgment Day» остановлен.\n"
                 "Система работает в штатном режиме.\n\n"
                 f"Код подтверждения: {config['Judgment Day Code']}"
             ),
@@ -231,7 +230,7 @@ async def jday(context, msg):
             await context.bot.send_message(
                 chat_id=name,
                 text=(
-                    "🔴 Активирован протокол «Judgment Day».\n\n"
+                    "▲ Активирован протокол «Judgment Day».\n\n"
                     "Защита переведена в максимальный режим.\n"
                     "Доступ к каналу ограничен."
                     f"\n\nКод подтверждения: {config['Judgment Day Code']}"
@@ -245,22 +244,17 @@ async def jday(context, msg):
 
         if msg:
             try:
-                await msg.reply_text(f"🔴 Протокол судного дня активирован")
+                await msg.reply_text(f"▲ Протокол судного дня активирован")
             except (BadRequest, Forbidden) as e:
                 logger.warning("Failed to reply to jday activation: %s", e)
 
     else:
-        emoji = "⚪"
-        if config["ban_messages"] == "all":
-            emoji = "🟠"
-        elif config["ban_messages"] == "manual":
-            emoji = "🟡"
-
+        symbol = moderation_symbol(config["ban_messages"])
         try:
             await context.bot.send_message(
                 chat_id=name,
                 text=(
-                    f"{emoji} Протокол «Judgment Day» остановлен.\n"
+                    f"{symbol} Протокол «Judgment Day» остановлен.\n"
                     "Система работает в штатном режиме.\n\n"
                     f"Код подтверждения: {config['Judgment Day Code']}"
                 ),
@@ -273,7 +267,7 @@ async def jday(context, msg):
 
         if msg:
             try:
-                await msg.reply_text(f"🟢 Протокол судного дня деактивирован")
+                await msg.reply_text(f"✓ Протокол судного дня деактивирован")
             except (BadRequest, Forbidden) as e:
                 logger.warning("Failed to reply to jday deactivation: %s", e)
 

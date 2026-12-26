@@ -59,7 +59,7 @@ class DownloadTests(unittest.IsolatedAsyncioTestCase):
         )
         self.bot.send_sticker.assert_not_awaited()
         self.bot.send_photo.assert_not_awaited()
-        update.message.reply_text.assert_awaited_once_with("🟢 Текст отправлен Вам в личные сообщения.")
+        update.message.reply_text.assert_awaited_once_with("✓ Текст отправлен Вам в личные сообщения.")
         self.assertEqual(list(Path("tmp").glob(".download_*.json")), [])
 
     async def test_owner_and_root_receive_text_without_approval(self):
@@ -88,7 +88,7 @@ class DownloadTests(unittest.IsolatedAsyncioTestCase):
         self.bot.send_message.assert_awaited_once_with(
             chat_id=200, text=request["text"], entities=list(entities), parse_mode=None,
         )
-        query.edit_message_text.assert_awaited_once_with("🟢 Текст отправлен Вам в личные сообщения.")
+        query.edit_message_text.assert_awaited_once_with("✓ Текст отправлен Вам в личные сообщения.")
         self.assertIn(request["id"], json.loads(self.allowed.read_text())["messages"])
 
     async def test_non_admin_cannot_approve_text_request(self):

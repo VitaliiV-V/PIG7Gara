@@ -108,7 +108,7 @@ async def rating_handler(update, context):
         logger.exception("Could not load administrator rating")
         await msg.reply_text("Рейтинг временно недоступен. Попробуйте позже.")
         return
-    lines = ["<b>Рейтинг администраторов · топ-20</b>", "Все реакции равнозначны: 👍 = 👎.", ""]
+    lines = ["<b>Рейтинг администраторов · топ-20</b>", "Все реакции равнозначны: ↑ = ↓.", ""]
     for rank, (_, name, score) in enumerate(leaders, 1):
         lines.append(f"{rank}. {html.escape(name)} — <b>{score}</b>")
     if not leaders:

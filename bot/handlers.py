@@ -27,7 +27,7 @@ async def check_id(user_id, msg, context):
     if user_id == OWNER_ID:
         return True
     try:
-        await msg.reply_text("🔴 Доступ запрещён.")
+        await msg.reply_text("✕ Доступ запрещён.")
     except Exception as e:
         pass
     return False
@@ -65,12 +65,12 @@ async def smart_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await context.bot.send_message(
         chat_id=name,
         text=(
-            f"🟡 Интеллектуальный режим модерации включён\n\n"
+            f"◐ Интеллектуальный режим модерации включён\n\n"
             f"Система защиты анализирует сообщения и автоматически поддерживает порядок."
         ),
     )
 
-    await msg.reply_text("🟢 Защита активирована.")
+    await msg.reply_text("✓ Защита активирована.")
 
 
 async def disable_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -207,46 +207,46 @@ async def download_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 ],
                 parse_mode=None,
             )
-            await msg.reply_text("🟢 Текст отправлен Вам в личные сообщения.")
+            await msg.reply_text("✓ Текст отправлен Вам в личные сообщения.")
         elif req["type"] == "gif":
             await context.bot.send_animation(
                 chat_id=req["user_id"],
                 animation=req["file_id"],
                 caption="Ваш GIF",
             )
-            await msg.reply_text("🟢 GIF отправлен Вам в личные сообщения.")
+            await msg.reply_text("✓ GIF отправлен Вам в личные сообщения.")
         elif req["type"] == "vnote":
             await context.bot.send_video_note(
                 chat_id=req["user_id"],
                 video_note=req["file_id"],
             )
-            await msg.reply_text("🟢 Видеосообщение отправлено Вам в личные сообщения.")
+            await msg.reply_text("✓ Видеосообщение отправлено Вам в личные сообщения.")
         elif req["type"] == "voice":
             await context.bot.send_voice(
                 chat_id=req["user_id"],
                 voice=req["file_id"],
             )
-            await msg.reply_text("🟢 Аудиосообщение отправлено Вам в личные сообщения.")
+            await msg.reply_text("✓ Аудиосообщение отправлено Вам в личные сообщения.")
         elif req["type"] == "img":
             await context.bot.send_photo(
                 chat_id=req["user_id"],
                 photo=req["file_id"],
                 caption="Ваше изображение",
             )
-            await msg.reply_text("🟢 Изображение отправлено Вам в личные сообщения.")
+            await msg.reply_text("✓ Изображение отправлено Вам в личные сообщения.")
         elif req["type"] == "video":
             await context.bot.send_video(
                 chat_id=req["user_id"],
                 video=req["file_id"],
                 caption="Ваша видеозапись",
             )
-            await msg.reply_text("🟢 Видеозапись отправлена Вам в личные сообщения.")
+            await msg.reply_text("✓ Видеозапись отправлена Вам в личные сообщения.")
         elif req["type"] == "sticker":
             await context.bot.send_sticker(
                 chat_id=req["user_id"],
                 sticker=req["file_id"],
             )
-            await msg.reply_text("🟢 Стикер отправлен Вам в личные сообщения.")
+            await msg.reply_text("✓ Стикер отправлен Вам в личные сообщения.")
         return
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=4)
@@ -254,8 +254,8 @@ async def download_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = InlineKeyboardMarkup(
         [
             [
-                InlineKeyboardButton("✅ Accept", callback_data=f"approve^{path}"),
-                InlineKeyboardButton("❌ Reject", callback_data=f"reject^{path}"),
+                InlineKeyboardButton("✓ Accept", callback_data=f"approve^{path}"),
+                InlineKeyboardButton("✕ Reject", callback_data=f"reject^{path}"),
             ]
         ]
     )
@@ -287,7 +287,7 @@ async def buttons_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     parse_mode=None,
                 )
                 await query.edit_message_text(
-                    "🟢 Текст отправлен Вам в личные сообщения."
+                    "✓ Текст отправлен Вам в личные сообщения."
                 )
             elif req["type"] == "gif":
                 await context.bot.send_animation(
@@ -296,7 +296,7 @@ async def buttons_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     caption="Ваш GIF",
                 )
                 await query.edit_message_text(
-                    "🟢 GIF отправлен Вам в личные сообщения."
+                    "✓ GIF отправлен Вам в личные сообщения."
                 )
             elif req["type"] == "vnote":
                 await context.bot.send_video_note(
@@ -304,7 +304,7 @@ async def buttons_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     video_note=req["file_id"],
                 )
                 await query.edit_message_text(
-                    "🟢 Видеосообщение отправлено Вам в личные сообщения."
+                    "✓ Видеосообщение отправлено Вам в личные сообщения."
                 )
             elif req["type"] == "voice":
                 await context.bot.send_voice(
@@ -312,7 +312,7 @@ async def buttons_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     voice=req["file_id"],
                 )
                 await query.edit_message_text(
-                    "🟢 Аудиосообщение отправлено Вам в личные сообщения."
+                    "✓ Аудиосообщение отправлено Вам в личные сообщения."
                 )
             elif req["type"] == "img":
                 await context.bot.send_photo(
@@ -321,7 +321,7 @@ async def buttons_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     caption="Ваше изображение",
                 )
                 await query.edit_message_text(
-                    "🟢 Изображение отправлено Вам в личные сообщения."
+                    "✓ Изображение отправлено Вам в личные сообщения."
                 )
             elif req["type"] == "video":
                 await context.bot.send_video(
@@ -330,7 +330,7 @@ async def buttons_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     caption="Ваша видеозапись",
                 )
                 await query.edit_message_text(
-                    "🟢 Видеозапись отправлена Вам в личные сообщения."
+                    "✓ Видеозапись отправлена Вам в личные сообщения."
                 )
             elif req["type"] == "sticker":
                 await context.bot.send_sticker(
@@ -338,7 +338,7 @@ async def buttons_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     sticker=req["file_id"],
                 )
                 await query.edit_message_text(
-                    "🟢 Стикер отправлен Вам в личные сообщения."
+                    "✓ Стикер отправлен Вам в личные сообщения."
                 )
             req["status"] = "approved"
             with open("tmp/allowed_messages.json", "r", encoding="utf-8") as f:
@@ -353,19 +353,19 @@ async def buttons_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     indent=4,
                 )
         else:
-            await query.answer("🔴 Доступ запрещён.", show_alert=False)
+            await query.answer("✕ Доступ запрещён.", show_alert=False)
     elif action == "reject":
         if await check_id(user_id=query.from_user.id, msg=query, context=context):
             with open(data, "r", encoding="utf-8") as f:
                 req = json.load(f)
             os.remove(data)
             await context.bot.send_message(
-                chat_id=req["user_id"], text="🔴 Ваш запрос отклонён."
+                chat_id=req["user_id"], text="✕ Ваш запрос отклонён."
             )
 
-            await query.edit_message_text("🔴 Запрос отклонён.")
+            await query.edit_message_text("✕ Запрос отклонён.")
         else:
-            await query.answer("🔴 Доступ запрещён.", show_alert=False)
+            await query.answer("✕ Доступ запрещён.", show_alert=False)
     elif action == "protectc":
         if await check_id(user_id=query.from_user.id, msg=query, context=context):
             try:
@@ -381,31 +381,31 @@ async def buttons_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     )
                     await context.bot.send_message(
                         chat_id=data2["channel_id"],
-                        text="🟢 Ваша заявка на защиту канала принята",
+                        text="✓ Ваша заявка на защиту канала принята",
                     )
                     await context.bot.send_message(
                         chat_id=query.message.chat_id,
-                        text="🟢 Канал защищён",
+                        text="✓ Канал защищён",
                         reply_to_message_id=query.message.message_id,
                     )
                 else:
                     await context.bot.send_message(
                         chat_id=data2["id"],
-                        text="🟢 Ваша заявка принята",
+                        text="✓ Ваша заявка принята",
                     )
                     await context.bot.send_message(
                         chat_id=query.message.chat_id,
-                        text="🟢 Канал защищён",
+                        text="✓ Канал защищён",
                         reply_to_message_id=query.message.message_id,
                     )
             except Exception as e:
                 await context.bot.send_message(
                     chat_id=query.message.chat_id,
-                    text="🔴 Ошибка",
+                    text="✕ Ошибка",
                     reply_to_message_id=query.message.message_id,
                 )
         else:
-            await query.answer("🔴 Доступ запрещён.", show_alert=False)
+            await query.answer("✕ Доступ запрещён.", show_alert=False)
     elif action == "rejectc":
         if await check_id(user_id=query.from_user.id, msg=query, context=context):
             try:
@@ -417,17 +417,17 @@ async def buttons_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
                 await context.bot.send_message(
                     chat_id=query.message.chat_id,
-                    text="🟢 Отклонено",
+                    text="✕ Отклонено",
                     reply_to_message_id=query.message.message_id,
                 )
             except Exception as e:
                 await context.bot.send_message(
                     chat_id=query.message.chat_id,
-                    text="🔴 Ошибка",
+                    text="✕ Ошибка",
                     reply_to_message_id=query.message.message_id,
                 )
         else:
-            await query.answer("🔴 Доступ запрещён.", show_alert=False)
+            await query.answer("✕ Доступ запрещён.", show_alert=False)
 
     elif action == "panel":
         await panel(update, context)
@@ -442,7 +442,7 @@ async def buttons_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await context.bot.send_sticker(
                     chat_id=req["user_id"], sticker=sticker_file
                 )
-            await query.edit_message_text("🟢 Стикер отправлен Вам в личные сообщения.")
+            await query.edit_message_text("✓ Стикер отправлен Вам в личные сообщения.")
             with open("tmp/allowed_messages.json", "r", encoding="utf-8") as f:
                 allowed_messages = json.load(f)
             allowed_messages["messages"].append(req["id"])
@@ -454,19 +454,19 @@ async def buttons_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     indent=4,
                 )
         else:
-            await query.answer("🔴 Доступ запрещён.", show_alert=False)
+            await query.answer("✕ Доступ запрещён.", show_alert=False)
     elif action == "rejectq":
         if await check_id(user_id=query.from_user.id, msg=query, context=context):
             with open(data, "r", encoding="utf-8") as f:
                 req = json.load(f)
             os.remove(data)
             await context.bot.send_message(
-                chat_id=req["user_id"], text="🔴 Ваш запрос отклонён."
+                chat_id=req["user_id"], text="✕ Ваш запрос отклонён."
             )
 
-            await query.edit_message_text("🔴 Запрос отклонён.")
+            await query.edit_message_text("✕ Запрос отклонён.")
         else:
-            await query.answer("🔴 Доступ запрещён.", show_alert=False)
+            await query.answer("✕ Доступ запрещён.", show_alert=False)
 
     await query.answer()
 
@@ -483,7 +483,7 @@ async def post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     post = await context.bot.send_message(chat_id=name, text=s)
     remember_post(post, {"id": msg.from_user.id, "name": msg.from_user.full_name})
 
-    await msg.reply_text(f"🟢 Пост отправлен")
+    await msg.reply_text(f"✓ Пост отправлен")
 
 
 async def reg_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -532,8 +532,8 @@ async def reg_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = InlineKeyboardMarkup(
         [
             [
-                InlineKeyboardButton("✅ Accept", callback_data=f"protectc^{filename}"),
-                InlineKeyboardButton("❌ Reject", callback_data=f"rejectc^{filename}"),
+                InlineKeyboardButton("✓ Accept", callback_data=f"protectc^{filename}"),
+                InlineKeyboardButton("✕ Reject", callback_data=f"rejectc^{filename}"),
             ]
         ]
     )
@@ -562,7 +562,7 @@ async def reg_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         await context.bot.send_message(
             chat_id=chat_id,
-            text="🟠 Запрос на защиту отправлен.",
+            text="◷ Запрос на защиту отправлен.",
         )
     except Exception as e:
         logger.warning(
@@ -631,11 +631,11 @@ async def set_base_prompt_handler(update: Update, context: ContextTypes.DEFAULT_
     try:
         tools.setbaseprompt(s)
         await msg.reply_text(
-            f"🟢 Базовый промпт обновлён", reply_markup=ReplyKeyboardRemove()
+            f"✓ Базовый промпт обновлён", reply_markup=ReplyKeyboardRemove()
         )
     except Exception as e:
         await msg.reply_text(
-            f"🔴 Не удалось установить частоту", reply_markup=ReplyKeyboardRemove()
+            f"✕ Не удалось установить частоту", reply_markup=ReplyKeyboardRemove()
         )
 
 
@@ -645,7 +645,7 @@ async def myaccess_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if msg.from_user.id in config["root_users"] or msg.from_user.id == OWNER_ID:
         await msg.reply_text(
             text=(
-                "<b>🟣 Уровень доступа: ALPHA</b>\n\n"
+                "<b>◆ Уровень доступа: ALPHA</b>\n\n"
                 "Абсолютный уровень доступа.\n\n"
                 "Вам доступны все функции Свиньи-6, управление системой, конфигурацией и уровнями допуска пользователей."
             ),
@@ -656,7 +656,7 @@ async def myaccess_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if int(i.get("id")) == msg.from_user.id and i.get("trust"):
             await msg.reply_text(
                 text=(
-                    "<b>🔵 Уровень доступа: TRUST</b>\n\n"
+                    "<b>◇ Уровень доступа: TRUST</b>\n\n"
                     "Абсолютный уровень доступа.\n\n"
                     "Во время режима блокировки вы можете продолжать отправлять сообщения."
                 ),
@@ -666,7 +666,7 @@ async def myaccess_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await msg.reply_text(
         text=(
-            "<b>⚪ Уровень доступа: CIVIL</b>\n\n"
+            "<b>○ Уровень доступа: CIVIL</b>\n\n"
             "Базовый уровень доступа.\n\n"
             "На вас распространяются все стандартные правила и ограничения системы защиты."
         ),
@@ -705,10 +705,10 @@ async def link_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     link = invite.invite_link
     await msg.reply_text(
         text=(
-            f"🔗 <b>Ссылка-приглашение</b>\n\n"
+            f"⤷ <b>Ссылка-приглашение</b>\n\n"
             f"Ваша персональная ссылка-приглашение в канал:\n\n"
-            f'<a href="{link}">👉 Вступить в канал</a>\n\n'
-            f"⚠️ <b>Важно:</b> ссылка действительна только для Вас и будет недоступна "
+            f'<a href="{link}">→ Вступить в канал</a>\n\n'
+            f"△ <b>Важно:</b> ссылка действительна только для Вас и будет недоступна "
             f"для других пользователей после использования или по истечении 10 минут."
         ),
         parse_mode="HTML",

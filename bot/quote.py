@@ -333,14 +333,14 @@ async def quote(
             chat_id=data["user_id"], sticker=data["sticker_path"]
         )
 
-        await msg.reply_text("🟢 Стикер отправлен Вам в личные сообщения.")
+        await msg.reply_text("✓ Стикер отправлен Вам в личные сообщения.")
         return
 
     keyboard = InlineKeyboardMarkup(
         [
             [
-                InlineKeyboardButton("✅ Accept", callback_data=f"approveq^{path}"),
-                InlineKeyboardButton("❌ Reject", callback_data=f"rejectq^{path}"),
+                InlineKeyboardButton("✓ Accept", callback_data=f"approveq^{path}"),
+                InlineKeyboardButton("✕ Reject", callback_data=f"rejectq^{path}"),
             ]
         ]
     )

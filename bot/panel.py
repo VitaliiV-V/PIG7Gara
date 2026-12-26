@@ -1,6 +1,11 @@
-import os
+import html
 import logging
+import os
+from collections import Counter
 from logging.handlers import RotatingFileHandler
+
+from emoji import replace_emoji
+
 import bot.tools as tools
 from bot.settings import *
 from config.config import *
@@ -49,9 +54,14 @@ CATEGORY_KEY = {
     "alpha": "alpha_users",
 }
 
+CATEGORY_LABEL = {
+    "protected": "Admins",
+    "alpha": "Alpha",
+}
+
 CATEGORY_TITLE = {
-    "protected": "👤 Admins",
-    "alpha": "⭐ Alpha",
+    "protected": f"♙ {CATEGORY_LABEL['protected']}",
+    "alpha": f"☆ {CATEGORY_LABEL['alpha']}",
 }
 
 
@@ -65,11 +75,6 @@ async def check_id(user_id, msg, context):
     return False
 
 
-def _get_category_ids(config, category):
-    key = CATEGORY_KEY[category]
-    return [str(u.get("channel_id")) for u in config.get(key, [])]
-
-
 def _find_in_category(config, category, user_id):
     user_id = str(user_id)
     key = CATEGORY_KEY[category]
@@ -77,13 +82,6 @@ def _find_in_category(config, category, user_id):
         if str(u.get("channel_id")) == user_id:
             return u
     return None
-
-
-def _display_name(category, entry, user_id):
-    name = entry.get("name") or user_id
-    if category == "protected":
-        return f"{name}"
-    return name
 
 
 def format_user_info(category, entry, user_id):
@@ -112,23 +110,21 @@ def format_user_info(category, entry, user_id):
             f"Channel ID: {entry.get('channel_id')}\n"
             f"UUID: {entry.get('uuid')}\n"
         )
-
-
     return "\n".join(lines)
 
 
 def main_keyboard():
     config = load_config()
     text1 = (
-        "🟠 Активировать защиту"
+        "Активировать защиту"
         if config["ban_messages"] == "off"
-        else "🟢 Деактивировать защиту"
+        else "Деактивировать защиту"
     )
     action1 = "blockall" if config["ban_messages"] == "off" else "disable"
     text2 = (
-        "🔴 Деактивировать протокол «Judgment Day»"
+        "Деактивировать протокол «Judgment Day»"
         if config["mode"] != "normal"
-        else "🟢 Активировать протокол «Judgment Day»"
+        else "Активировать протокол «Judgment Day»"
     )
     action2 = "jday"
 
@@ -137,12 +133,12 @@ def main_keyboard():
         [InlineKeyboardButton(f"{text2}", callback_data=f"panel^{action2}")],
         [
             InlineKeyboardButton(
-                CATEGORY_TITLE["protected"], callback_data="panel^cat^protected"
+                CATEGORY_LABEL["protected"], callback_data="panel^cat^protected"
             )
         ],
         [
             InlineKeyboardButton(
-                CATEGORY_TITLE["alpha"], callback_data="panel^cat^alpha"
+                CATEGORY_LABEL["alpha"], callback_data="panel^cat^alpha"
             )
         ],
     ]
@@ -152,24 +148,26 @@ def main_keyboard():
 def category_list_keyboard(config, category):
     entries = []
 
-    for uid in _get_category_ids(config, category):
-        entry = _find_in_category(config, category, uid)
-        display_name = _display_name(category, entry, uid)
-        entries.append((display_name, uid))
+    for entry in config.get(CATEGORY_KEY[category], []):
+        uid = str(entry.get("channel_id"))
+        name = replace_emoji(entry.get("name") or "", replace=" ")
+        entries.append((" ".join(name.split()) or uid, uid))
 
     entries.sort(key=lambda item: item[0].casefold())
+    # Names that differ only by emoji still need distinct buttons.
+    counts = Counter(name for name, _ in entries)
 
     rows = [
         [
             InlineKeyboardButton(
-                display_name,
+                display_name if counts[display_name] == 1 else f"{display_name} ({uid})",
                 callback_data=f"panel^user^{category}^{uid}",
             )
         ]
         for display_name, uid in entries
     ]
 
-    rows.append([InlineKeyboardButton("⚙️ Главное меню", callback_data="panel^back")])
+    rows.append([InlineKeyboardButton("Главное меню", callback_data="panel^back")])
 
     return InlineKeyboardMarkup(rows)
 
@@ -181,13 +179,13 @@ def user_detail_keyboard(category, entry, user_id):
     if category == "protected" and entry is not None:
         if entry.get("protected"):
             trust_txt = (
-                "🟢 Отозвать доверие" if entry.get("trust") else "🔴 Сделать доверенным"
+                "Отозвать доверие" if entry.get("trust") else "Сделать доверенным"
             )
-        mute_txt = "🟠 Unmute" if entry.get("mute") else "🟢 Mute"
+        mute_txt = "Unmute" if entry.get("mute") else "Mute"
         exc_txt = (
-            "🔴 Снять EXCOMMUNICADO"
+            "Снять EXCOMMUNICADO"
             if entry.get("EXCOMMUNICADO")
-            else "🟢 EXCOMMUNICADO"
+            else "EXCOMMUNICADO"
         )
         rows.append(
             [InlineKeyboardButton(mute_txt, callback_data=f"panel^mute^{user_id}")]
@@ -204,22 +202,20 @@ def user_detail_keyboard(category, entry, user_id):
                 ]
             )
 
-    elif category == "alpha" and entry is not None:
-        pass
-
-
     rows.append(
-        [InlineKeyboardButton("⬅️ К списку", callback_data=f"panel^cat^{category}")]
+        [InlineKeyboardButton("К списку", callback_data=f"panel^cat^{category}")]
     )
-    rows.append([InlineKeyboardButton("⚙️ Главное меню", callback_data="panel^back")])
+    rows.append([InlineKeyboardButton("Главное меню", callback_data="panel^back")])
     return InlineKeyboardMarkup(rows)
 
 
-MAIN_TEXT = (
-    "<b>Добро пожаловать в панель управления Pig 7 Gara.</b>\n\n"
-    "Центр управления системой защиты Pig 7 Gara. Здесь доступны настройки, мониторинг"
-    ", управление защищёнными каналами и доверенными пользователями."
-)
+async def main_text(context):
+    bot_name = html.escape((await context.bot.get_me()).first_name, quote=False)
+    return (
+        f"<b>Добро пожаловать в панель управления {bot_name}.</b>\n\n"
+        f"Центр управления системой защиты {bot_name}. Здесь доступны настройки, "
+        "мониторинг, управление защищёнными каналами и доверенными пользователями."
+    )
 
 
 def category_text(category):
@@ -246,7 +242,7 @@ async def panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     audit_logger.info("PANEL CALLBACK | actor=%s | raw=%s", actor, query.data)
 
-    text = MAIN_TEXT
+    text = None
     reply_markup = main_keyboard()
 
     try:
@@ -392,7 +388,7 @@ async def panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     if entry["protected"]:
                         await context.bot.send_message(
                             chat_id=entry["channel_id"],
-                            text="⚪ Статус «EXCOMMUNICADO» снят.\nДоступ восстановлен.",
+                            text="○ Статус «EXCOMMUNICADO» снят.\nДоступ восстановлен.",
                         )
                 except (BadRequest, Forbidden) as e:
                     if entry["protected"]:
@@ -426,6 +422,9 @@ async def panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await query.answer()
 
+    if text is None:
+        text = await main_text(context)
+
     await query.edit_message_text(
         text=text,
         parse_mode="HTML",
@@ -438,13 +437,13 @@ async def panel_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     actor = _who(msg.from_user)
 
     if not await check_id(msg.from_user.id, msg, context):
-        await msg.reply_text("🔴 Доступ запрещён.")
+        await msg.reply_text("✕ Доступ запрещён.")
         return
 
     audit_logger.info("PANEL OPENED | actor=%s", actor)
 
     await msg.reply_text(
-        text=MAIN_TEXT,
+        text=await main_text(context),
         parse_mode="HTML",
         reply_markup=main_keyboard(),
     )
