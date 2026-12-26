@@ -158,7 +158,7 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
             for entry in entries:
                 self.assertEqual(labels[f"panel^user^{category}^{entry['channel_id']}"], entry["name"])
 
-    async def test_pages_of_ten_loop_both_ways_below_main_menu(self):
+    async def test_pages_of_ten_loop_both_ways_above_main_menu(self):
         for category, key in panel.CATEGORY_KEY.items():
             self.config[key] = admins(21)
             await self.click("cat^" + category)
@@ -166,8 +166,8 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
                 if arrow:
                     await self.press(arrow)
                 rows = self.keyboard.inline_keyboard
-                self.assertEqual([b.text for b in rows[-1]], ["←", "→"])
-                self.assertEqual([b.text for b in rows[-2]], ["Главное меню"])
+                self.assertEqual([b.text for b in rows[-2]], ["←", "→"])
+                self.assertEqual([b.text for b in rows[-1]], ["Главное меню"])
                 self.assertIn(f"Страница {page} из 3", self.photo_msg.caption)
                 expected = [f"Админ {n:02}" for n in range(1, 22)]
                 self.assertEqual([r[0].text for r in rows[:-2]], expected[(page - 1) * 10:page * 10])

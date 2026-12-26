@@ -168,12 +168,12 @@ def category_list_keyboard(config, category, page=0):
         name = entry.get("name") or uid
         label = name if counts[name] == 1 else f"{name} ({uid})"
         rows.append([InlineKeyboardButton(label, callback_data=f"panel^user^{category}^{uid}")])
-    rows.append([InlineKeyboardButton("Главное меню", callback_data="panel^back")])
     if pages > 1:
         rows.append([
             InlineKeyboardButton("←", callback_data=_category_callback(category, (page - 1) % pages)),
             InlineKeyboardButton("→", callback_data=_category_callback(category, (page + 1) % pages)),
         ])
+    rows.append([InlineKeyboardButton("Главное меню", callback_data="panel^back")])
     return InlineKeyboardMarkup(rows)
 
 
