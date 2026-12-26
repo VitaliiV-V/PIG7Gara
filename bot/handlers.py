@@ -431,6 +431,7 @@ async def buttons_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     elif action == "panel":
         await panel(update, context)
+        return
     elif action == "approveq":
         if await check_id(user_id=query.from_user.id, msg=query, context=context):
             with open(data, "r", encoding="utf-8") as f:

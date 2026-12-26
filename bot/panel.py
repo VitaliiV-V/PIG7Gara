@@ -1,12 +1,12 @@
+import asyncio
 import html
 import logging
 import os
 from collections import Counter
 from logging.handlers import RotatingFileHandler
 
-from emoji import replace_emoji
-
 import bot.tools as tools
+from bot.panel_cover import render_panel_cover
 from bot.settings import *
 from config.config import *
 from telegram.error import BadRequest, Forbidden
@@ -15,6 +15,7 @@ from telegram import (
     Update,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    InputMediaPhoto,
 )
 
 LOG_DIR = "logs"
@@ -59,11 +60,6 @@ CATEGORY_LABEL = {
     "alpha": "Alpha",
 }
 
-CATEGORY_TITLE = {
-    "protected": f"♙ {CATEGORY_LABEL['protected']}",
-    "alpha": f"☆ {CATEGORY_LABEL['alpha']}",
-}
-
 
 async def check_id(user_id, msg, context):
     config = load_config()
@@ -85,30 +81,20 @@ def _find_in_category(config, category, user_id):
 
 
 def format_user_info(category, entry, user_id):
-    user_id = str(user_id)
-    lines = [f"<b>{CATEGORY_TITLE[category]}</b>\n"]
+    lines = [f"<b>{CATEGORY_LABEL[category]}</b>\n"]
 
     if entry is None:
         lines.append("Пользователь не найден.")
         return "\n".join(lines)
 
+    fields = (("Name", "name"), ("Owner", "owner"), ("Channel ID", "channel_id"), ("UUID", "uuid"))
+    for label, key in fields:
+        lines.append(f"{label}: {html.escape(str(entry.get(key)), quote=False)}")
     if category == "protected":
         lines.append(
-            f"Name: {entry.get('name')}\n"
-            f"Owner: {entry.get('owner')}\n"
-            f"Channel ID: {entry.get('channel_id')}\n"
-            f"UUID: {entry.get('uuid')}\n"
             f"Trust: {'yes' if entry.get('trust') else 'no'}\n"
             f"Mute: {'yes' if entry.get('mute') else 'no'}\n"
-            f"EXCOMMUNICADO: {'yes' if entry.get('EXCOMMUNICADO') else 'no'}\n"
-        )
-
-    elif category == "alpha":
-        lines.append(
-            f"Name: {entry.get('name')}\n"
-            f"Owner: {entry.get('owner')}\n"
-            f"Channel ID: {entry.get('channel_id')}\n"
-            f"UUID: {entry.get('uuid')}\n"
+            f"EXCOMMUNICADO: {'yes' if entry.get('EXCOMMUNICADO') else 'no'}"
         )
     return "\n".join(lines)
 
@@ -150,11 +136,9 @@ def category_list_keyboard(config, category):
 
     for entry in config.get(CATEGORY_KEY[category], []):
         uid = str(entry.get("channel_id"))
-        name = replace_emoji(entry.get("name") or "", replace=" ")
-        entries.append((" ".join(name.split()) or uid, uid))
+        entries.append((entry.get("name") or uid, uid))
 
     entries.sort(key=lambda item: item[0].casefold())
-    # Names that differ only by emoji still need distinct buttons.
     counts = Counter(name for name, _ in entries)
 
     rows = [
@@ -209,17 +193,42 @@ def user_detail_keyboard(category, entry, user_id):
     return InlineKeyboardMarkup(rows)
 
 
-async def main_text(context):
-    bot_name = html.escape((await context.bot.get_me()).first_name, quote=False)
-    return (
-        f"<b>Добро пожаловать в панель управления {bot_name}.</b>\n\n"
-        f"Центр управления системой защиты {bot_name}. Здесь доступны настройки, "
-        "мониторинг, управление защищёнными каналами и доверенными пользователями."
-    )
+async def _show_main_menu(message, context, query=None):
+    name = (await context.bot.get_me()).first_name
+    keyboard = main_keyboard()
+    cached_name, file_id = context.bot_data.get("panel_cover", (None, None))
+    if cached_name != name:
+        file_id = None
+
+    # Reuse the existing photo when returning from a section or toggling a mode.
+    if query and file_id and message.photo and message.photo[-1].file_id == file_id:
+        if message.caption:
+            await query.edit_message_caption(caption="", reply_markup=keyboard)
+        else:
+            await query.edit_message_reply_markup(reply_markup=keyboard)
+        return
+
+    photo = file_id or await asyncio.to_thread(render_panel_cover, name)
+    if query:
+        sent = await query.edit_message_media(
+            media=InputMediaPhoto(photo, filename="panel.png"), reply_markup=keyboard
+        )
+    else:
+        sent = await message.reply_photo(photo=photo, filename="panel.png", reply_markup=keyboard)
+    if getattr(sent, "photo", None):
+        context.bot_data["panel_cover"] = (name, sent.photo[-1].file_id)
+
+
+async def _show_section(query, text, reply_markup=None):
+    if query.message.photo:
+        await query.edit_message_caption(caption=text, parse_mode="HTML", reply_markup=reply_markup)
+    else:
+        # Text panels sent before the cover was introduced still have live buttons.
+        await query.edit_message_text(text=text, parse_mode="HTML", reply_markup=reply_markup)
 
 
 def category_text(category):
-    return f"<b>{CATEGORY_TITLE[category]}</b>\n\nВыберите пользователя."
+    return f"<b>{CATEGORY_LABEL[category]}</b>\n\nВыберите пользователя."
 
 
 PROCESSING_TEXT = "Обработка..."
@@ -238,12 +247,13 @@ async def panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if action in ("cat", "user") and (len(parts) < 3 or parts[2] not in CATEGORIES):
         await query.answer("Этот раздел больше недоступен. Откройте /panel заново.", show_alert=True)
         return
+    await query.answer()
     config = load_config()
 
     audit_logger.info("PANEL CALLBACK | actor=%s | raw=%s", actor, query.data)
 
     text = None
-    reply_markup = main_keyboard()
+    reply_markup = None
 
     try:
         if action in ("disable", "blockall", "jday"):
@@ -255,10 +265,6 @@ async def panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
             audit_logger.info("PROTECTION ACTION | actor=%s | action=%s", actor, action)
             await handler(context, None)
             config = load_config()
-            reply_markup = main_keyboard()
-            await query.edit_message_text(
-                text=PROCESSING_TEXT, parse_mode="HTML", reply_markup=reply_markup
-            )
             audit_logger.info(
                 "PROTECTION ACTION DONE | actor=%s | action=%s | new_ban_messages=%s | new_mode=%s",
                 actor,
@@ -340,7 +346,7 @@ async def panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
             reply_markup = user_detail_keyboard("protected", entry, user_id)
 
         elif action == "exc":
-            await query.edit_message_text(text=PROCESSING_TEXT, parse_mode="HTML")
+            await _show_section(query, PROCESSING_TEXT)
             user_id = parts[2]
             entry = _find_in_category(config, "protected", user_id)
             if entry:
@@ -363,7 +369,7 @@ async def panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     user_id,
                 )
 
-            if entry.get("EXCOMMUNICADO") == True:
+            if entry and entry.get("EXCOMMUNICADO"):
                 name = entry["name"] + entry["uuid"]
                 audit_logger.info(
                     "EXCOMMUNICADO PROTOCOL TRIGGERED | actor=%s | target=%s (%s)",
@@ -372,18 +378,7 @@ async def panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     name,
                 )
                 await tools.EXCOMMUNICADO(context=context, msg=None, targetname=name)
-                text = format_user_info("protected", entry, user_id)
-                reply_markup = user_detail_keyboard("protected", entry, user_id)
-
-                await query.answer()
-
-                await query.edit_message_text(
-                    text=text,
-                    parse_mode="HTML",
-                    reply_markup=reply_markup,
-                )
-                return
-            else:
+            elif entry:
                 try:
                     if entry["protected"]:
                         await context.bot.send_message(
@@ -420,16 +415,10 @@ async def panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         raise
 
-    await query.answer()
-
     if text is None:
-        text = await main_text(context)
-
-    await query.edit_message_text(
-        text=text,
-        parse_mode="HTML",
-        reply_markup=reply_markup,
-    )
+        await _show_main_menu(query.message, context, query)
+    else:
+        await _show_section(query, text, reply_markup)
 
 
 async def panel_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -442,8 +431,4 @@ async def panel_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     audit_logger.info("PANEL OPENED | actor=%s", actor)
 
-    await msg.reply_text(
-        text=await main_text(context),
-        parse_mode="HTML",
-        reply_markup=main_keyboard(),
-    )
+    await _show_main_menu(msg, context)
