@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import secrets
+from bot.allowed_messages import is_message_allowed
 from config.config import *
 from bot.settings import *
 from io import BytesIO
@@ -319,16 +320,11 @@ async def quote(
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=4)
 
-    with open("tmp/allowed_messages.json", "r", encoding="utf-8") as f:
-        allowed_messages = json.load(f)
-    config = load_config()
-    if msg.from_user.id in config["root_users"]:
-        alpha = True
-    elif msg.from_user.id == OWNER_ID:
-        alpha = True
-    else:
-        alpha = False
-    if (data["id"] in allowed_messages["messages"]) or alpha:
+    if (
+        msg.from_user.id == OWNER_ID
+        or msg.from_user.id in load_config()["root_users"]
+        or is_message_allowed(data["id"])
+    ):
         await context.bot.send_sticker(
             chat_id=data["user_id"], sticker=data["sticker_path"]
         )

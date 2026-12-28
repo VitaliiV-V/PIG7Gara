@@ -1,12 +1,15 @@
 import json
 import logging
 import os
+import re
 import secrets
+from bot.allowed_messages import allow_message, is_message_allowed
 from bot.panel import *
 import bot.tools as tools
 from bot.settings import *
 from config.config import *
 from telegram.ext import ContextTypes
+from telegram.error import BadRequest, Forbidden, TelegramError
 from datetime import datetime, timedelta, timezone
 from bot.rating import remember_post, record_reactions
 from telegram import (
@@ -81,186 +84,153 @@ async def disable_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await tools.disable(context, msg)
 
 
+def _download_payload(original):
+    if original.text:
+        return {
+            "type": "text",
+            "text": original.text,
+            "entities": [entity.to_dict() for entity in original.entities],
+        }
+    if original.photo:
+        return {"type": "img", "file_id": original.photo[-1].file_id}
+
+    # Telegram also sets document for animations. Keep the more specific type.
+    for attr, kind in (
+        ("animation", "gif"), ("video_note", "vnote"), ("voice", "voice"),
+        ("video", "video"), ("sticker", "sticker"), ("audio", "audio"),
+        ("document", "document"),
+    ):
+        media = getattr(original, attr, None)
+        if media:
+            return {"type": kind, "file_id": media.file_id}
+    return None
+
+
+async def _send_download(bot, req):
+    """Send the same Telegram payload for immediate and approved downloads."""
+    user_id = req["user_id"]
+    kind = req["type"]
+    if kind == "text":
+        await bot.send_message(
+            chat_id=user_id,
+            text=req["text"],
+            entities=[MessageEntity.de_json(entity, bot) for entity in req["entities"]],
+            parse_mode=None,
+        )
+        return "✓ Текст отправлен Вам в личные сообщения."
+
+    file_id = req["file_id"]
+    if kind == "gif":
+        await bot.send_animation(chat_id=user_id, animation=file_id, caption="Ваш GIF")
+        return "✓ GIF отправлен Вам в личные сообщения."
+    if kind == "vnote":
+        await bot.send_video_note(chat_id=user_id, video_note=file_id)
+        return "✓ Видеосообщение отправлено Вам в личные сообщения."
+    if kind == "voice":
+        await bot.send_voice(chat_id=user_id, voice=file_id)
+        return "✓ Аудиосообщение отправлено Вам в личные сообщения."
+    if kind == "img":
+        await bot.send_photo(chat_id=user_id, photo=file_id, caption="Ваше изображение")
+        return "✓ Изображение отправлено Вам в личные сообщения."
+    if kind == "video":
+        await bot.send_video(chat_id=user_id, video=file_id, caption="Ваша видеозапись")
+        return "✓ Видеозапись отправлена Вам в личные сообщения."
+    if kind == "sticker":
+        await bot.send_sticker(chat_id=user_id, sticker=file_id)
+        return "✓ Стикер отправлен Вам в личные сообщения."
+    if kind == "audio":
+        await bot.send_audio(chat_id=user_id, audio=file_id)
+        return "✓ Аудиофайл отправлен Вам в личные сообщения."
+    if kind == "document":
+        await bot.send_document(chat_id=user_id, document=file_id)
+        return "✓ Документ отправлен Вам в личные сообщения."
+    raise ValueError(f"Unknown download type: {kind}")
+
+
+def _download_error(error):
+    if isinstance(error, Forbidden) or (
+        isinstance(error, BadRequest) and "chat not found" in str(error).lower()
+    ):
+        return "Не могу написать вам в личку. Откройте чат со мной, нажмите /start и повторите запрос."
+    logger.warning("Telegram could not deliver a download: %s", error)
+    return "Не удалось отправить сообщение в личку. Попробуйте ещё раз позже."
+
+
 async def download_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg = update.message
-
     if not msg.reply_to_message:
         await msg.reply_text(
             "Пожалуйста, ответьте командой /d или /download на текст или медиафайл"
         )
         return
+    if not msg.from_user or getattr(msg, "sender_chat", None):
+        await msg.reply_text("Отправьте команду от своего имени, чтобы получить сообщение в личку.")
+        return
 
-    text = msg.reply_to_message.text
-    gif = msg.reply_to_message.animation
-    img = msg.reply_to_message.photo
-    video = msg.reply_to_message.video
-    sticker = msg.reply_to_message.sticker
-    vnote = msg.reply_to_message.video_note
-    voice = msg.reply_to_message.voice
-
-    if (
-        not text
-        and not gif
-        and not img
-        and not video
-        and not sticker
-        and not vnote
-        and not voice
-    ):
+    data = _download_payload(msg.reply_to_message)
+    if not data:
         await msg.reply_text("В сообщении нет текста или поддерживаемого медиафайла")
         return
 
-    code = secrets.token_hex(8)
+    user_id = msg.from_user.id
+    data["user_id"] = user_id
+    data["id"] = f"{msg.chat_id}{msg.reply_to_message.message_id}"
+    if (
+        user_id == OWNER_ID
+        or user_id in load_config()["root_users"]
+        or is_message_allowed(data["id"])
+    ):
+        try:
+            result = await _send_download(context.bot, data)
+        except TelegramError as error:
+            result = _download_error(error)
+        await msg.reply_text(result)
+        return
 
     os.makedirs("tmp", exist_ok=True)
-
-    path = f"tmp/.download_{code}.json"
-
-    if text:
-        data = {
-            "user_id": msg.from_user.id,
-            "id": str(msg.chat_id) + str(msg.reply_to_message.message_id),
-            "text": text,
-            "entities": [entity.to_dict() for entity in msg.reply_to_message.entities],
-            "username": msg.from_user.username,
-            "status": "pending",
-            "type": "text",
-        }
-    elif gif:
-        data = {
-            "user_id": msg.from_user.id,
-            "id": str(msg.chat_id) + str(msg.reply_to_message.message_id),
-            "file_id": gif.file_id,
-            "username": msg.from_user.username,
-            "status": "pending",
-            "type": "gif",
-        }
-    elif vnote:
-        data = {
-            "user_id": msg.from_user.id,
-            "id": str(msg.chat_id) + str(msg.reply_to_message.message_id),
-            "file_id": vnote.file_id,
-            "username": msg.from_user.username,
-            "status": "pending",
-            "type": "vnote",
-        }
-    elif voice:
-        data = {
-            "user_id": msg.from_user.id,
-            "id": str(msg.chat_id) + str(msg.reply_to_message.message_id),
-            "file_id": voice.file_id,
-            "username": msg.from_user.username,
-            "status": "pending",
-            "type": "voice",
-        }
-    elif img:
-        data = {
-            "user_id": msg.from_user.id,
-            "id": str(msg.chat_id) + str(msg.reply_to_message.message_id),
-            "file_id": img[-1].file_id,
-            "username": msg.from_user.username,
-            "status": "pending",
-            "type": "img",
-        }
-
-    elif video:
-        data = {
-            "user_id": msg.from_user.id,
-            "id": str(msg.chat_id) + str(msg.reply_to_message.message_id),
-            "file_id": video.file_id,
-            "username": msg.from_user.username,
-            "status": "pending",
-            "type": "video",
-        }
-
-    elif sticker:
-        data = {
-            "user_id": msg.from_user.id,
-            "id": str(msg.chat_id) + str(msg.reply_to_message.message_id),
-            "file_id": sticker.file_id,
-            "username": msg.from_user.username,
-            "status": "pending",
-            "type": "sticker",
-        }
-    else:
-        return
-
-    with open("tmp/allowed_messages.json", "r", encoding="utf-8") as f:
-        allowed_messages = json.load(f)
-
-    config = load_config()
-    if msg.from_user.id in config["root_users"]:
-        alpha = True
-    elif msg.from_user.id == OWNER_ID:
-        alpha = True
-    else:
-        alpha = False
-    if data["id"] in allowed_messages["messages"] or alpha:
-        req = data
-        if req["type"] == "text":
-            await context.bot.send_message(
-                chat_id=req["user_id"],
-                text=req["text"],
-                entities=[
-                    MessageEntity.de_json(entity, context.bot)
-                    for entity in req["entities"]
-                ],
-                parse_mode=None,
-            )
-            await msg.reply_text("✓ Текст отправлен Вам в личные сообщения.")
-        elif req["type"] == "gif":
-            await context.bot.send_animation(
-                chat_id=req["user_id"],
-                animation=req["file_id"],
-                caption="Ваш GIF",
-            )
-            await msg.reply_text("✓ GIF отправлен Вам в личные сообщения.")
-        elif req["type"] == "vnote":
-            await context.bot.send_video_note(
-                chat_id=req["user_id"],
-                video_note=req["file_id"],
-            )
-            await msg.reply_text("✓ Видеосообщение отправлено Вам в личные сообщения.")
-        elif req["type"] == "voice":
-            await context.bot.send_voice(
-                chat_id=req["user_id"],
-                voice=req["file_id"],
-            )
-            await msg.reply_text("✓ Аудиосообщение отправлено Вам в личные сообщения.")
-        elif req["type"] == "img":
-            await context.bot.send_photo(
-                chat_id=req["user_id"],
-                photo=req["file_id"],
-                caption="Ваше изображение",
-            )
-            await msg.reply_text("✓ Изображение отправлено Вам в личные сообщения.")
-        elif req["type"] == "video":
-            await context.bot.send_video(
-                chat_id=req["user_id"],
-                video=req["file_id"],
-                caption="Ваша видеозапись",
-            )
-            await msg.reply_text("✓ Видеозапись отправлена Вам в личные сообщения.")
-        elif req["type"] == "sticker":
-            await context.bot.send_sticker(
-                chat_id=req["user_id"],
-                sticker=req["file_id"],
-            )
-            await msg.reply_text("✓ Стикер отправлен Вам в личные сообщения.")
-        return
+    path = f"tmp/.download_{secrets.token_hex(8)}.json"
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=4)
 
-    keyboard = InlineKeyboardMarkup(
-        [
-            [
-                InlineKeyboardButton("✓ Accept", callback_data=f"approve^{path}"),
-                InlineKeyboardButton("✕ Reject", callback_data=f"reject^{path}"),
-            ]
-        ]
-    )
+    keyboard = InlineKeyboardMarkup([[
+        InlineKeyboardButton("✓ Accept", callback_data=f"approve^{path}"),
+        InlineKeyboardButton("✕ Reject", callback_data=f"reject^{path}"),
+    ]])
+    await msg.reply_text(text=OWNER_USERNAME or "Запрос на скачивание", reply_markup=keyboard)
 
-    await msg.reply_text(text=(f"{OWNER_USERNAME}"), reply_markup=keyboard)
+
+async def _download_decision(query, context, action, path):
+    if not await check_id(user_id=query.from_user.id, msg=query, context=context):
+        await query.answer("✕ Доступ запрещён.", show_alert=False)
+        return
+    if not re.fullmatch(r"tmp/\.download_[\w-]+\.json", path or ""):
+        await query.answer("Некорректный запрос.", show_alert=True)
+        return
+    try:
+        with open(path, encoding="utf-8") as f:
+            req = json.load(f)
+    except FileNotFoundError:
+        await query.answer("Запрос уже обработан или устарел.", show_alert=True)
+        return
+
+    await query.answer()
+    if action == "approve":
+        try:
+            result = await _send_download(context.bot, req)
+        except TelegramError as error:
+            # Leave the buttons active so the moderator can retry after /start.
+            await query.message.reply_text(_download_error(error))
+            return
+        if not allow_message(req["id"]):
+            result += "\nНе удалось сохранить разрешение на будущее."
+    else:
+        result = "✕ Запрос отклонён."
+        try:
+            await context.bot.send_message(chat_id=req["user_id"], text="✕ Ваш запрос отклонён.")
+        except TelegramError as error:
+            logger.warning("Could not notify user about rejected download: %s", error)
+    os.remove(path)
+    await query.edit_message_text(result)
 
 
 async def buttons_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -272,100 +242,9 @@ async def buttons_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     data = parts[1] if len(parts) > 1 else None
 
-    if action == "approve":
-        if await check_id(user_id=query.from_user.id, msg=query, context=context):
-            with open(data, "r", encoding="utf-8") as f:
-                req = json.load(f)
-            if req["type"] == "text":
-                await context.bot.send_message(
-                    chat_id=req["user_id"],
-                    text=req["text"],
-                    entities=[
-                        MessageEntity.de_json(entity, context.bot)
-                        for entity in req["entities"]
-                    ],
-                    parse_mode=None,
-                )
-                await query.edit_message_text(
-                    "✓ Текст отправлен Вам в личные сообщения."
-                )
-            elif req["type"] == "gif":
-                await context.bot.send_animation(
-                    chat_id=req["user_id"],
-                    animation=req["file_id"],
-                    caption="Ваш GIF",
-                )
-                await query.edit_message_text(
-                    "✓ GIF отправлен Вам в личные сообщения."
-                )
-            elif req["type"] == "vnote":
-                await context.bot.send_video_note(
-                    chat_id=req["user_id"],
-                    video_note=req["file_id"],
-                )
-                await query.edit_message_text(
-                    "✓ Видеосообщение отправлено Вам в личные сообщения."
-                )
-            elif req["type"] == "voice":
-                await context.bot.send_voice(
-                    chat_id=req["user_id"],
-                    voice=req["file_id"],
-                )
-                await query.edit_message_text(
-                    "✓ Аудиосообщение отправлено Вам в личные сообщения."
-                )
-            elif req["type"] == "img":
-                await context.bot.send_photo(
-                    chat_id=req["user_id"],
-                    photo=req["file_id"],
-                    caption="Ваше изображение",
-                )
-                await query.edit_message_text(
-                    "✓ Изображение отправлено Вам в личные сообщения."
-                )
-            elif req["type"] == "video":
-                await context.bot.send_video(
-                    chat_id=req["user_id"],
-                    video=req["file_id"],
-                    caption="Ваша видеозапись",
-                )
-                await query.edit_message_text(
-                    "✓ Видеозапись отправлена Вам в личные сообщения."
-                )
-            elif req["type"] == "sticker":
-                await context.bot.send_sticker(
-                    chat_id=req["user_id"],
-                    sticker=req["file_id"],
-                )
-                await query.edit_message_text(
-                    "✓ Стикер отправлен Вам в личные сообщения."
-                )
-            req["status"] = "approved"
-            with open("tmp/allowed_messages.json", "r", encoding="utf-8") as f:
-                allowed_messages = json.load(f)
-            allowed_messages["messages"].append(req["id"])
-
-            with open("tmp/allowed_messages.json", "w", encoding="utf-8") as f:
-                json.dump(
-                    allowed_messages,
-                    f,
-                    ensure_ascii=False,
-                    indent=4,
-                )
-        else:
-            await query.answer("✕ Доступ запрещён.", show_alert=False)
-    elif action == "reject":
-        if await check_id(user_id=query.from_user.id, msg=query, context=context):
-            with open(data, "r", encoding="utf-8") as f:
-                req = json.load(f)
-            os.remove(data)
-            await context.bot.send_message(
-                chat_id=req["user_id"], text="✕ Ваш запрос отклонён."
-            )
-
-            await query.edit_message_text("✕ Запрос отклонён.")
-        else:
-            await query.answer("✕ Доступ запрещён.", show_alert=False)
+    if action in ("approve", "reject"):
+        await _download_decision(query, context, action, data)
+        return
     elif action == "protectc":
         if await check_id(user_id=query.from_user.id, msg=query, context=context):
             try:
@@ -444,16 +323,9 @@ async def buttons_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     chat_id=req["user_id"], sticker=sticker_file
                 )
             await query.edit_message_text("✓ Стикер отправлен Вам в личные сообщения.")
-            with open("tmp/allowed_messages.json", "r", encoding="utf-8") as f:
-                allowed_messages = json.load(f)
-            allowed_messages["messages"].append(req["id"])
-            with open("tmp/allowed_messages.json", "w", encoding="utf-8") as f:
-                json.dump(
-                    allowed_messages,
-                    f,
-                    ensure_ascii=False,
-                    indent=4,
-                )
+            if not allow_message(req["id"]):
+                await query.answer("Не удалось сохранить разрешение на будущее.", show_alert=True)
+                return
         else:
             await query.answer("✕ Доступ запрещён.", show_alert=False)
     elif action == "rejectq":
