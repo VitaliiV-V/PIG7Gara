@@ -594,13 +594,3 @@ async def on_reaction_counts_handler(update, context):
         return
 
     record_reactions(event, update.update_id)
-
-    counts = "\n".join(
-        f"{getattr(item.type, 'emoji', item.type.type)}: {item.total_count}"
-        for item in event.reactions
-    )
-
-    await context.bot.send_message(
-        chat_id=OWNER_ID,
-        text=(f"Реакции на пост №{event.message_id}:\n" f"{counts or 'Реакций нет'}"),
-    )

@@ -196,7 +196,7 @@ class RatingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Ada &lt;admin&gt; — <b>5</b>", text)
         self.assertIn("Shadow-публикации в рейтинг не входят", text)
 
-    async def test_existing_reaction_handler_keeps_owner_notifications(self):
+    async def test_reaction_handler_updates_rating_without_notifications(self):
         source = ast.parse(Path("bot/handlers.py").read_text())
         handler = next(node for node in source.body if isinstance(node, ast.AsyncFunctionDef)
                        and node.name == "on_reaction_counts_handler")
@@ -209,11 +209,15 @@ class RatingTests(unittest.IsolatedAsyncioTestCase):
             SimpleNamespace(bot=bot),
         )
         self.assertEqual(self.scores()[10], 4)
-        self.assertEqual(bot.send_message.call_args.kwargs["chat_id"], 1)
         await environment["on_reaction_counts_handler"](
-            SimpleNamespace(message_reaction_count=event(chat_id=-99), update_id=2), SimpleNamespace(bot=bot)
+            SimpleNamespace(message_reaction_count=event(counts=(), date=101), update_id=2),
+            SimpleNamespace(bot=bot),
         )
-        self.assertEqual(bot.send_message.await_count, 1)
+        self.assertEqual(self.scores()[10], 0)
+        await environment["on_reaction_counts_handler"](
+            SimpleNamespace(message_reaction_count=event(chat_id=-99), update_id=3), SimpleNamespace(bot=bot)
+        )
+        bot.send_message.assert_not_called()
 
 
 if __name__ == "__main__":
